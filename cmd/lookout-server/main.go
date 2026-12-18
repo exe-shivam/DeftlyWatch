@@ -1,6 +1,7 @@
 // Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
-// - Wired DeftlyWatch replay protection, persistent audit log, fleet store,
-//   incident store, maintenance windows, and /api/v1/* REST API.
+//   - Wired DeftlyWatch replay protection, persistent audit log, fleet store,
+//     incident store, maintenance windows, and /api/v1/* REST API.
+//
 // Original upstream work: jsdosanj/lookout (Apache-2.0).
 //
 // Command lookout-server is the DeftlyWatch control plane: it ingests agent

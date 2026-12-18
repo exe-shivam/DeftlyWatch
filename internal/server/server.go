@@ -1,6 +1,7 @@
 // Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
-// - Added optional replay protection, mTLS peer-cert auth, maintenance window
-//   silencing, persistent audit logging, and /api/v1/* REST API mounting.
+//   - Added optional replay protection, mTLS peer-cert auth, maintenance window
+//     silencing, persistent audit logging, and /api/v1/* REST API mounting.
+//
 // Original upstream work: jsdosanj/lookout (Apache-2.0).
 //
 // Package server is the Lookout control plane: it ingests agent reports and
