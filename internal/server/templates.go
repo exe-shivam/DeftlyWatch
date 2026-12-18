@@ -1,3 +1,6 @@
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Rebranded dashboard shell, titles, and agent onboarding copy to DeftlyWatch.
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
 package server
 
 import "html/template"
@@ -162,7 +165,7 @@ const dashBody = `
   </div>
   {{else}}
   <div class="empty">No servers reporting yet.<br><br>Install the agent on a server and point it here:<br><br>
-    <code>lookout-agent run --server http://THIS_HOST:8080 --token YOUR_TOKEN</code></div>
+    <code>deftlywatch-agent run --server http://THIS_HOST:8080 --token YOUR_TOKEN</code></div>
   {{end}}
 </div>
 <!-- TODO(security): pin an exact chart.js version and add an integrity="sha384-..." SRI hash. The "@4" tag floats across patch releases, so no fixed hash is correct; the CSP host allowlist is the current safeguard. -->
@@ -272,7 +275,7 @@ const detailBody = `
 // must expose Active, UserEmail and CanManageUsers.
 const shellTop = `<div class="app">
   {{if .Chrome}}<aside class="side">
-    <a href="{{if .Static}}index.html{{else}}/{{end}}" class="brand">Look<b>out</b></a>
+    <a href="{{if .Static}}index.html{{else}}/{{end}}" class="brand">Deftly<b>Watch</b></a>
     <nav class="sidenav">
       <a href="{{if .Static}}index.html{{else}}/{{end}}" class="{{if eq .Active "overview"}}on{{end}}">&#9638; Overview</a>
       <a href="{{if .Static}}guides.html{{else}}/guides{{end}}" class="{{if eq .Active "guides"}}on{{end}}">&#10067; Help &amp; Guides</a>
@@ -298,7 +301,7 @@ const shellBottom = `</main></div></body></html>`
 
 func mustPage(name, title, content string) *template.Template {
 	return template.Must(template.New(name).Funcs(funcs).Parse(
-		headOpen + `<title>` + title + ` &middot; Lookout</title>` + styleTag + shellTop + content + shellBottom))
+		headOpen + `<title>` + title + ` &middot; DeftlyWatch</title>` + styleTag + shellTop + content + shellBottom))
 }
 
 var dashboardTmpl = mustPage("dash", "Dashboard", dashBody)

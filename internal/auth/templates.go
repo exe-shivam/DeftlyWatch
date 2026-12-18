@@ -1,3 +1,6 @@
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Rebranded auth templates to DeftlyWatch (Deftly Solutions).
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
 package auth
 
 import "html/template"
@@ -25,7 +28,7 @@ code{background:#0b1220;border:1px solid #1f2a44;border-radius:6px;padding:.15re
 form.inline{display:inline;margin:0}
 `
 
-const authHead = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lookout</title><style>` + authCSS + `summary{cursor:pointer;color:#818cf8}select[multiple]{height:auto}</style></head><body>`
+const authHead = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DeftlyWatch</title><style>` + authCSS + `summary{cursor:pointer;color:#818cf8}select[multiple]{height:auto}</style></head><body>`
 const authFoot = `</body></html>`
 
 var authFuncs = template.FuncMap{
@@ -50,7 +53,7 @@ const adminNav = `<div class="bar"><div class="logo" style="margin:0">Look<b>out
 var loginTmpl = authTmpl(`
 <div class="wrap"><div class="card">
   <div class="logo">Look<b>out</b></div>
-  {{if .Err}}<div class="err">{{if eq .Err "noaccount"}}No Lookout account for that identity — ask an admin to add you.{{else if eq .Err "state"}}Login session expired, please try again.{{else if eq .Err "sso"}}SSO sign-in failed. Try again.{{else if eq .Err "locked"}}Too many attempts. Please wait a few minutes and try again.{{else}}Sign-in failed. Check your email and password.{{end}}</div>{{end}}
+  {{if .Err}}<div class="err">{{if eq .Err "noaccount"}}No DeftlyWatch account for that identity — ask an admin to add you.{{else if eq .Err "state"}}Login session expired, please try again.{{else if eq .Err "sso"}}SSO sign-in failed. Try again.{{else if eq .Err "locked"}}Too many attempts. Please wait a few minutes and try again.{{else}}Sign-in failed. Check your email and password.{{end}}</div>{{end}}
   <form method="post" action="/login">
     {{.CSRF}}
     <label>Email</label><input name="email" type="email" autocomplete="email" required>
