@@ -1,32 +1,34 @@
 # syntax=docker/dockerfile:1
 
-# --- build stage: compile a static lookout-server binary ---------------------
-FROM golang:1.26-alpine AS build
+# --- build stage: compile a static deftlywatch-server binary ----------------
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 
-# Cache module downloads first.
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Build the control plane as a static, dependency-free binary.
 COPY . .
 ARG VERSION=docker
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X main.version=${VERSION}" \
-      -o /out/lookout-server ./cmd/lookout-server
+      -o /out/deftlywatch-server ./cmd/lookout-server
 
 # --- runtime stage: minimal image with just the binary ----------------------
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates wget && adduser -D -u 10001 lookout
-WORKDIR /data
-COPY --from=build /out/lookout-server /usr/local/bin/lookout-server
+LABEL org.opencontainers.image.title="DeftlyWatch"
+LABEL org.opencontainers.image.vendor="Deftly Solutions"
+LABEL org.opencontainers.image.authors="Shivam Jaiswal"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
-# Persist the JSON data files (lookout-*.json) written to the working dir.
+RUN apk add --no-cache ca-certificates wget && adduser -D -u 10001 deftlywatch
+WORKDIR /data
+COPY --from=build /out/deftlywatch-server /usr/local/bin/deftlywatch-server
+
 VOLUME ["/data"]
-USER lookout
+USER deftlywatch
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/login >/dev/null 2>&1 || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1
 
-ENTRYPOINT ["lookout-server"]
+ENTRYPOINT ["deftlywatch-server"]
