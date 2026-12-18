@@ -1,7 +1,9 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +78,46 @@ func TestAgentStorePersistence(t *testing.T) {
 	// The pin must still reject a different identity.
 	if err := as2.BindHostname("host-x", "intruder"); err == nil {
 		t.Error("pin not persisted across reopen")
+	}
+}
+
+func TestAgentTokenHashingRotationAndRevocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	as, err := OpenAgents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, tok, err := as.Enroll("db-primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawDisk), tok) {
+		t.Fatal("plaintext agent token must not be written to disk")
+	}
+	if !strings.Contains(string(rawDisk), "sha256:") {
+		t.Fatal("expected sha256: prefix in persisted agent store")
+	}
+
+	newTok, err := as.RotateToken(id)
+	if err != nil {
+		t.Fatalf("RotateToken: %v", err)
+	}
+	if _, ok := as.AgentByToken(tok); ok {
+		t.Fatal("old token must be rejected after rotation")
+	}
+	if _, ok := as.AgentByToken(newTok); !ok {
+		t.Fatal("new token must authenticate after rotation")
+	}
+
+	if err := as.RevokeAgent(id); err != nil {
+		t.Fatalf("RevokeAgent: %v", err)
+	}
+	if _, ok := as.AgentByToken(newTok); ok {
+		t.Fatal("revoked agent token must be rejected")
 	}
 }

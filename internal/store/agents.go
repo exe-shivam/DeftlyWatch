@@ -1,3 +1,8 @@
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Store SHA-256 token digests ("sha256:...") instead of raw tokens on disk.
+// - Added RotateToken, RevokeAgent, and CertSerial tracking.
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
+//
 // Agent enrollment + TOFU hostname binding.
 //
 // This adds per-agent credentials on top of the legacy shared LOOKOUT_TOKEN:
@@ -15,12 +20,14 @@ package store
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -31,11 +38,19 @@ const SharedIdentity = "shared"
 
 // Agent is one enrolled agent's credentials and metadata.
 type Agent struct {
-	ID         string    `json:"id"`         // server-assigned identity (storage key for its reports)
-	TokenHash  string    `json:"token_hash"` // sha256-free: we store the raw token hex (file is 0600); compared in constant time
-	Hostname   string    `json:"hostname"`   // hostname at enrollment time (display only)
-	EnrolledAt time.Time `json:"enrolled_at"`
-	LastSeen   time.Time `json:"last_seen,omitempty"`
+	ID         string     `json:"id"`                    // server-assigned identity (storage key for its reports)
+	TokenHash  string     `json:"token_hash"`            // sha256:<hex> digest (or legacy raw hex)
+	Hostname   string     `json:"hostname"`              // hostname at enrollment time (display only)
+	CertSerial string     `json:"cert_serial,omitempty"` // active mTLS client cert serial hex
+	Revoked    bool       `json:"revoked,omitempty"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	EnrolledAt time.Time  `json:"enrolled_at"`
+	LastSeen   time.Time  `json:"last_seen,omitempty"`
+}
+
+func hashAgentToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // AgentStore holds per-agent credentials and the TOFU hostname→identity pins,
@@ -98,14 +113,52 @@ func (s *AgentStore) Enroll(hostname string) (id, token string, err error) {
 		id = randomHex(8)
 	}
 	token = randomHex(32)
-	a := &Agent{ID: id, TokenHash: token, Hostname: hostname, EnrolledAt: time.Now().UTC()}
+	digest := hashAgentToken(token)
+	a := &Agent{ID: id, TokenHash: digest, Hostname: hostname, EnrolledAt: time.Now().UTC()}
 	s.agents[id] = a
-	s.byTok[token] = a
+	s.byTok[digest] = a
 	return id, token, s.persist()
 }
 
+// RotateToken issues a new plaintext token for an existing non-revoked agent,
+// invalidating its previous token immediately.
+func (s *AgentStore) RotateToken(agentID string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.agents[agentID]
+	if a == nil {
+		return "", fmt.Errorf("agent %q not found", agentID)
+	}
+	if a.Revoked {
+		return "", fmt.Errorf("agent %q is revoked", agentID)
+	}
+	delete(s.byTok, a.TokenHash)
+	newTok := randomHex(32)
+	digest := hashAgentToken(newTok)
+	a.TokenHash = digest
+	s.byTok[digest] = a
+	if err := s.persist(); err != nil {
+		return "", err
+	}
+	return newTok, nil
+}
+
+// RevokeAgent disables an enrolled agent so its tokens are rejected.
+func (s *AgentStore) RevokeAgent(agentID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.agents[agentID]
+	if a == nil {
+		return fmt.Errorf("agent %q not found", agentID)
+	}
+	now := time.Now().UTC()
+	a.Revoked = true
+	a.RevokedAt = &now
+	return s.persist()
+}
+
 // AgentByToken returns the agent whose per-agent token matches, in constant
-// time. ok is false if no token matches.
+// time. ok is false if no token matches or the agent is revoked.
 func (s *AgentStore) AgentByToken(token string) (*Agent, bool) {
 	if token == "" {
 		return nil, false
@@ -116,9 +169,19 @@ func (s *AgentStore) AgentByToken(token string) (*Agent, bool) {
 	// a match doesn't leak via timing which/whether a token exists.
 	var match *Agent
 	tb := []byte(token)
+	hb := []byte(hashAgentToken(token))
 	for _, a := range s.agents {
-		if subtle.ConstantTimeCompare([]byte(a.TokenHash), tb) == 1 {
-			match = a
+		if a.Revoked {
+			continue
+		}
+		if strings.HasPrefix(a.TokenHash, "sha256:") {
+			if subtle.ConstantTimeCompare([]byte(a.TokenHash), hb) == 1 {
+				match = a
+			}
+		} else {
+			if subtle.ConstantTimeCompare([]byte(a.TokenHash), tb) == 1 {
+				match = a
+			}
 		}
 	}
 	if match == nil {
