@@ -1,5 +1,10 @@
-// Command lookout-server is the Lookout control plane: it ingests agent reports
-// and serves the dashboard (behind login + RBAC).
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Wired DeftlyWatch replay protection, persistent audit log, fleet store,
+//   incident store, maintenance windows, and /api/v1/* REST API.
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
+//
+// Command lookout-server is the DeftlyWatch control plane: it ingests agent
+// reports and serves the dashboard (behind login + RBAC).
 package main
 
 import (
@@ -17,9 +22,15 @@ import (
 	"time"
 
 	"github.com/jsdosanj/lookout/internal/alert"
+	"github.com/jsdosanj/lookout/internal/api"
+	"github.com/jsdosanj/lookout/internal/audit"
 	"github.com/jsdosanj/lookout/internal/auth"
 	"github.com/jsdosanj/lookout/internal/check"
+	"github.com/jsdosanj/lookout/internal/fleet"
+	"github.com/jsdosanj/lookout/internal/incident"
+	"github.com/jsdosanj/lookout/internal/maintenance"
 	"github.com/jsdosanj/lookout/internal/plugin"
+	"github.com/jsdosanj/lookout/internal/replay"
 	"github.com/jsdosanj/lookout/internal/server"
 	"github.com/jsdosanj/lookout/internal/store"
 )
@@ -101,6 +112,44 @@ func main() {
 
 	ctrl := server.New(st, agents, token, requireAgent, a, eng, recorder, rules)
 
+	opsDBPath := filepath.Join(filepath.Dir(*data), "deftlywatch-ops.db")
+	dwAudit, err := audit.Open(opsDBPath)
+	if err != nil {
+		log.Fatalf("open audit store: %v", err)
+	}
+	defer dwAudit.Close()
+	dwFleet, err := fleet.Open(opsDBPath)
+	if err != nil {
+		log.Fatalf("open fleet store: %v", err)
+	}
+	defer dwFleet.Close()
+	dwIncidents, err := incident.Open(opsDBPath)
+	if err != nil {
+		log.Fatalf("open incident store: %v", err)
+	}
+	defer dwIncidents.Close()
+	dwMaint, err := maintenance.Open(opsDBPath)
+	if err != nil {
+		log.Fatalf("open maintenance store: %v", err)
+	}
+	defer dwMaint.Close()
+
+	ctrl.SetAudit(dwAudit)
+	ctrl.SetMaintenance(dwMaint)
+	if os.Getenv("DEFTLYWATCH_REPLAY_GUARD") == "true" {
+		ctrl.SetReplayGuard(replay.NewGuard(5*time.Minute, 50_000))
+	}
+	apiKeys := api.NewKeyStore()
+	ctrl.SetAPIDeps(api.Deps{
+		Store:       st,
+		Agents:      agents,
+		Fleet:       dwFleet,
+		Incidents:   dwIncidents,
+		Maintenance: dwMaint,
+		Audit:       dwAudit,
+		Keys:        apiKeys,
+	})
+
 	// Load port/HTTP checks and custom-check plugins (optional). These run on a
 	// cadence and feed the same health → alert pipeline as host reports.
 	if *checksData != "" {
@@ -141,7 +190,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	log.Printf("Lookout control plane on %s (data: %s)", *addr, *data)
+	log.Printf("DeftlyWatch control plane on %s (data: %s)", *addr, *data)
 	if token == "" {
 		log.Print("WARNING: LOOKOUT_TOKEN not set — agent reports are unauthenticated (dev only)")
 	}
