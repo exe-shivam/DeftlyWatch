@@ -1,16 +1,24 @@
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Added X-DeftlyWatch-Timestamp and X-DeftlyWatch-Nonce replay headers on send().
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
+//
 // Package agent ships collected reports to the Lookout control plane.
 package agent
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jsdosanj/lookout/internal/collect"
+	"github.com/jsdosanj/lookout/internal/replay"
 )
 
 // Config controls how the agent reports.
@@ -103,6 +111,10 @@ func send(ctx context.Context, cfg Config) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	nonceBuf := make([]byte, 16)
+	_, _ = rand.Read(nonceBuf)
+	req.Header.Set(replay.HeaderTimestamp, strconv.FormatInt(time.Now().UTC().Unix(), 10))
+	req.Header.Set(replay.HeaderNonce, hex.EncodeToString(nonceBuf))
 	if cfg.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)
 	}
