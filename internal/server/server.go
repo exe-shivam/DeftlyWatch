@@ -1,3 +1,8 @@
+// Modified by DeftlyWatch (Shivam Jaiswal / Deftly Solutions, 2026-12-18):
+// - Added optional replay protection, mTLS peer-cert auth, maintenance window
+//   silencing, persistent audit logging, and /api/v1/* REST API mounting.
+// Original upstream work: jsdosanj/lookout (Apache-2.0).
+//
 // Package server is the Lookout control plane: it ingests agent reports and
 // serves the dashboard.
 package server
@@ -11,10 +16,15 @@ import (
 	"time"
 
 	"github.com/jsdosanj/lookout/internal/alert"
+	"github.com/jsdosanj/lookout/internal/api"
+	"github.com/jsdosanj/lookout/internal/audit"
 	"github.com/jsdosanj/lookout/internal/auth"
 	"github.com/jsdosanj/lookout/internal/check"
 	"github.com/jsdosanj/lookout/internal/collect"
+	"github.com/jsdosanj/lookout/internal/maintenance"
+	"github.com/jsdosanj/lookout/internal/mtls"
 	"github.com/jsdosanj/lookout/internal/plugin"
+	"github.com/jsdosanj/lookout/internal/replay"
 	"github.com/jsdosanj/lookout/internal/store"
 )
 
@@ -30,7 +40,27 @@ type Server struct {
 	rules        *alert.RuleStore  // persisted, dashboard-editable rules; may be nil
 	checks       []check.Check     // TCP/HTTP checks run as alert conditions
 	plugins      []plugin.Plugin   // Nagios-style custom-check plugins run as alert conditions
+	replay       *replay.Guard
+	mtlsCA       *mtls.CA
+	maintenance  *maintenance.Store
+	audit        *audit.Logger
+	apiDeps      *api.Deps
 }
+
+// SetReplayGuard enables timestamp+nonce replay protection on agent reports.
+func (s *Server) SetReplayGuard(g *replay.Guard) { s.replay = g }
+
+// SetMTLSCA enables X.509 client-certificate verification on agent reports.
+func (s *Server) SetMTLSCA(ca *mtls.CA) { s.mtlsCA = ca }
+
+// SetMaintenance enables scheduled maintenance window alert silencing.
+func (s *Server) SetMaintenance(m *maintenance.Store) { s.maintenance = m }
+
+// SetAudit enables persistent SQLite audit logging.
+func (s *Server) SetAudit(a *audit.Logger) { s.audit = a }
+
+// SetAPIDeps mounts the DeftlyWatch /api/v1/* REST endpoints.
+func (s *Server) SetAPIDeps(d api.Deps) { s.apiDeps = &d }
 
 // New creates a control-plane server. token authenticates agents; a authenticates
 // dashboard users (pass nil for no-login dev mode); eng evaluates alert rules and
@@ -48,6 +78,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /api/v1/agents/enroll", s.handleEnroll)
 	mux.HandleFunc("POST /api/v1/agents/report", s.handleReport)
+	if s.apiDeps != nil {
+		api.RegisterRoutes(mux, *s.apiDeps)
+	}
 
 	if s.auth == nil {
 		// No-login dev mode.
@@ -121,6 +154,12 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "enroll error", http.StatusInternalServerError)
 		return
 	}
+	if s.audit != nil {
+		_ = s.audit.Record(audit.Event{
+			Actor: "enrollment", Action: "agent.enroll", ResourceType: "agent",
+			ResourceID: id, Status: "ok", Detail: map[string]string{"hostname": req.Hostname},
+		})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"agent_id": id, "agent_token": token})
 }
@@ -135,6 +174,18 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
+	}
+	if s.replay != nil {
+		if err := s.replay.Validate(identity, r.Header.Get(replay.HeaderTimestamp), r.Header.Get(replay.HeaderNonce)); err != nil {
+			if s.audit != nil {
+				_ = s.audit.Record(audit.Event{
+					Actor: identity, Action: "agent.replay_rejected", ResourceType: "agent",
+					ResourceID: identity, Status: "denied", Detail: map[string]string{"error": err.Error()},
+				})
+			}
+			http.Error(w, "replay check failed: "+err.Error(), http.StatusUnauthorized)
+			return
+		}
 	}
 	var rep collect.Report
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)) // 8 MiB cap (DoS guard)
@@ -168,6 +219,11 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) maybeAlert(id string, now time.Time) {
 	if !s.alerts.Enabled() {
 		return
+	}
+	if s.maintenance != nil {
+		if silenced, _, err := s.maintenance.IsSilenced(id, nil, now); err == nil && silenced {
+			return
+		}
 	}
 	srv, ok := s.store.Get(id)
 	if !ok {
@@ -248,6 +304,11 @@ func (s *Server) sharedTokenOK(r *http.Request) bool {
 // legacy shared token resolves to store.SharedIdentity (unless requireAgent
 // disables it). Dev mode (no shared token, no per-agent match) reports as shared.
 func (s *Server) reportIdentity(r *http.Request) (string, bool) {
+	if s.mtlsCA != nil && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		if agentID, err := s.mtlsCA.VerifyClientCert(r.TLS.PeerCertificates[0], time.Now().UTC()); err == nil {
+			return agentID, true
+		}
+	}
 	tok := bearer(r)
 	if a, ok := s.agents.AgentByToken(tok); ok {
 		return a.ID, true
