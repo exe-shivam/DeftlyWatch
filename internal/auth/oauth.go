@@ -14,11 +14,11 @@ import (
 // oauthProvider describes an OAuth2 SSO provider. Providers are enabled only
 // when their client ID + secret are present in the environment.
 type oauthProvider struct {
-	name                  string
-	clientID, secret      string
-	authURL, tokenURL     string
-	userURL               string
-	scope                 string
+	name              string
+	clientID, secret  string
+	authURL, tokenURL string
+	userURL           string
+	scope             string
 }
 
 // baseURL is where this control plane is reachable (for OAuth redirect URIs).

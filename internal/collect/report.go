@@ -27,11 +27,11 @@ type Report struct {
 
 // Host identifies the machine and its operating system.
 type Host struct {
-	Hostname      string `json:"hostname"`
-	OS            string `json:"os"`       // linux, darwin, windows
-	Platform      string `json:"platform"` // ubuntu, debian, rocky, rhel, macos, windows
-	Version       string `json:"version"`
-	Arch          string `json:"arch"`
+	Hostname       string `json:"hostname"`
+	OS             string `json:"os"`       // linux, darwin, windows
+	Platform       string `json:"platform"` // ubuntu, debian, rocky, rhel, macos, windows
+	Version        string `json:"version"`
+	Arch           string `json:"arch"`
 	Kernel         string `json:"kernel,omitempty"`
 	UptimeSeconds  int64  `json:"uptime_seconds"`
 	Virtualization string `json:"virtualization,omitempty"` // physical, kvm, vmware, hyperv, ...
